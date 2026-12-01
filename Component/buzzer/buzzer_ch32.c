@@ -1,9 +1,7 @@
 #include "buzzer.h"
-#include "TIM.h"
+#include "BSP/TIM.h"
 
-static const BuzzerHardware hardware = {
-    .setVolume = TIM_SetVolume,
-    .stop = TIM_DisableOutput,
+Buzzer g_Buzzer = {
+    .setVolume = BSP_TIM_SetVolume,
+    .stop = BSP_TIM_DisableOutput,
 };
-
-Buzzer g_buzzer = {.hardware = &hardware};

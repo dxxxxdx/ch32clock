@@ -5,7 +5,7 @@ from pathlib import Path
 
 # 字体名称、七段线条的缩放、字模宽度、字模高度。
 # 宽度须为 4 的倍数，高度须为 8 的倍数。
-FONTS = (("countdownDigits", 3, 20, 40), ("settingDigits", 2, 12, 24))
+FONTS = (("CountdownDigits", 3, 20, 40), ("SettingDigits", 2, 12, 24))
 MASKS = (0x3F, 6, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 7, 0x7F, 0x6F)
 BARS = ((1, 0, 4, 1), (5, 1, 1, 4), (5, 6, 1, 4), (1, 10, 4, 1),
         (0, 6, 1, 4), (0, 1, 1, 4), (1, 5, 4, 1))
@@ -42,7 +42,7 @@ def generate():
     height = FONTS[0][3]
     colon = glyph_words(4, height, [(0, height // 4 - 1, 4, 3),
                                     (0, 3 * height // 4 - 1, 4, 3)])
-    lines.extend(['const uint32_t countdownColon[] = {',
+    lines.extend(['const uint32_t CountdownColon[] = {',
                   '    ' + ', '.join(f'0x{w:08x}U' for w in colon) + ',', '};', ''])
     target = Path(__file__).resolve().parents[1] / 'App' / 'digit_font.c'
     target.write_text('\n'.join(lines))

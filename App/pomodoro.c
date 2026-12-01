@@ -1,6 +1,6 @@
 #include "pomodoro.h"
 
-const Preferences defaultPreferences = {
+const Preferences DefaultPreferences = {
     .display = {.brightness = 3},
     .sound = {.volume = 2, .muted = 0},
     .presets = {
@@ -10,8 +10,9 @@ const Preferences defaultPreferences = {
 };
 
 static const struct {
-    uint8_t minimum, maximum;
-} settingLimits[SETTING_COUNT] = {
+    uint8_t minimum; // 设置编辑允许的最小值，由编译期配置决定。
+    uint8_t maximum; // 设置编辑允许的最大值，由编译期配置决定。
+} SettingLimits[SETTING_COUNT] = {
     [BRIGHTNESS] = {1, 5},
     [VOLUME] = {1, 5},
     [MUTE] = {0, 1},
@@ -52,7 +53,11 @@ static uint8_t cycle(int index, int steps, int count)
     return ((index + steps) % count + count) % count;
 }
 
-void turn(Pomodoro *const app, int steps)
+// ============================================================================
+// 旋转业务，负责切换选中项或修改当前编辑值。
+// ============================================================================
+// 首页和设置页循环选择；预设与设置编辑页按各自有效范围限制数值。
+void Pomodoro_Turn(Pomodoro *const app, int steps)
 {
     NavigationState *const nav = &app->navigation;
     switch (nav->page) {
@@ -70,19 +75,18 @@ void turn(Pomodoro *const app, int steps)
         break;
     case EDIT_SETTING:
         nav->editor.value = clamp(nav->editor.value + steps,
-                                  settingLimits[nav->selectedSetting].minimum,
-                                  settingLimits[nav->selectedSetting].maximum);
+                                  SettingLimits[nav->selectedSetting].minimum,
+                                  SettingLimits[nav->selectedSetting].maximum);
         break;
     default: break;
     }
 }
 
-void press(Pomodoro *const app, Gesture gesture)
-
-
-//懒得做函数指针表了，直接case展开面向过程
-
-
+// ============================================================================
+// 按键业务，负责根据页面分发确认或返回操作。
+// ============================================================================
+// 先排除空手势，再更新导航、编辑或计时状态；末端业务直接使用 switch。
+void Pomodoro_Press(Pomodoro *const app, Gesture gesture)
 {
     NavigationState *const nav = &app->navigation;
     CountdownState *const timer = &app->countdown;
@@ -131,13 +135,17 @@ void press(Pomodoro *const app, Gesture gesture)
         nav->page = SETTINGS;
         if (!back) {
             setSetting(&app->prefs, nav->selectedSetting, nav->editor.value);
-            nav->selectedPreset = app->prefs.presets.count; /* Keep settings card selected. */
+            nav->selectedPreset = app->prefs.presets.count; /* 预设数改变后，仍选中设置入口。 */
         }
         break;
     }
 }
 
-uint8_t advanceTimer(Pomodoro *const app, uint32_t elapsed)
+// ============================================================================
+// 倒计时业务，负责扣除经过时间并处理专注、休息和预览之间的阶段切换。
+// ============================================================================
+// 暂停或离开计时页时不推进；跨专注边界的超出节拍继续计入休息阶段。
+uint8_t Pomodoro_AdvanceTimer(Pomodoro *const app, uint32_t elapsed)
 {
     CountdownState *const timer = &app->countdown;
     if (app->navigation.page != TIMER || timer->paused) return 0;
@@ -145,7 +153,9 @@ uint8_t advanceTimer(Pomodoro *const app, uint32_t elapsed)
         timer->remainingTicks -= elapsed;
         return 0;
     }
+    // 专注结束后剩余的经过时间来自本次节拍差，必须继续抵扣休息时长。
     elapsed -= timer->remainingTicks;
+    // 休息节拍由当前预设分钟数换算，预设编辑保证分钟数为 1～99。
     uint32_t breakTicks = app->prefs.presets.items[app->navigation.selectedPreset].breakMinutes *
                           POMODORO_TICKS_PER_MINUTE;
     if (!timer->inBreak && elapsed < breakTicks) {
@@ -158,36 +168,50 @@ uint8_t advanceTimer(Pomodoro *const app, uint32_t elapsed)
     return 1;
 }
 
-Gesture sampleButton(Button *b, uint8_t down, uint32_t now)
+// ============================================================================
+// 按键手势识别，负责消抖并将单击、双击和长按转为业务手势。
+// ============================================================================
+// 1. 记录原始电平；2. 消抖后维护按下/释放状态；3. 判定长按或等待单击窗口结束。
+Gesture Pomodoro_SampleButton(Button *button, uint8_t down, uint32_t now)
 {
     down = down != 0U;
-    enum { DEBOUNCE = 4, DOUBLE = 60, HOLD = 140 }; /* 20, 300 and 700 ms */
-    if (down != b->raw) {
-        b->raw = down;
-        b->changedAt = now;
+    enum { DEBOUNCE = 4, DOUBLE = 60, HOLD = 140 }; /* 20、300、700 ms，均换算为 5 ms 节拍。 */
+    // 1. 电平变化只记录时间，必须稳定满消抖时长才更新有效状态。
+    if (down != button->raw) {
+        button->raw = down;
+        button->changedAt = now;
     }
-    if (b->raw != b->stable && now - b->changedAt >= DEBOUNCE) {
-        b->stable = down;
+    // 2. 有效按下开始计时，释放后维护单击等待标志位或生成双击返回。
+    if (button->raw != button->stable && now - button->changedAt >= DEBOUNCE) {
+        button->stable = down;
         if (down) {
-            b->pressedAt = now;
-            b->consumed = 0;
-        } else if (!b->consumed) {
-            if (b->pending) {
-                b->pending = 0;
+            button->pressedAt = now;
+            button->consumed = 0;
+        } else if (!button->consumed) {
+            if (button->pending) {
+                button->pending = 0;
                 return BACK;
             }
-            b->pending = 1;
-            b->releasedAt = now;
+            button->pending = 1;
+            button->releasedAt = now;
         }
     }
-    if (b->stable && !b->consumed && now - b->pressedAt >= HOLD) {
-        b->consumed = 1;
-        b->pending = 0;
+    // 3. 长按仅消费一次；单击必须等待双击窗口且当前没有按下。
+    if (button->stable && !button->consumed && now - button->pressedAt >= HOLD) {
+        button->consumed = 1;
+        button->pending = 0;
         return BACK;
     }
-    if (b->pending && !b->stable && !b->raw && now - b->releasedAt >= DOUBLE) {
-        b->pending = 0;
+    if (button->pending && !button->stable && !button->raw && now - button->releasedAt >= DOUBLE) {
+        button->pending = 0;
         return CLICK;
     }
     return NO_CLICK;
+}
+
+/* 绘图和服务共用同一向上取整规则，避免两个调用者各自维护换算。 */
+uint32_t Pomodoro_SecondsRemaining(const Pomodoro *const app)
+{
+    return (app->countdown.remainingTicks + POMODORO_TICKS_PER_SECOND - 1U) /
+           POMODORO_TICKS_PER_SECOND;
 }

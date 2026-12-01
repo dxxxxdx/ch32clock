@@ -1,23 +1,18 @@
 #include "App/pomodoro.h"
-#include "systemInit.h"
-#include "clocktick.h"
+#include "BSP/systemInit.h"
+#include "BSP/IRQ.h"
 #include "bootLoader/bootCfg.h"
 
-static Pomodoro app = {
-    .devices = {
-        .display = &g_oled,
-        .encoder = &g_ec11,
-        .buzzer = &g_buzzer,
-        .tick5ms = &clockTick5ms,
-    },
-};
-
+// ============================================================================
+// 程序入口，负责按依赖顺序初始化硬件、绑定组件并进入应用周期服务。
+// ============================================================================
 int main(void)
 {
     BSP_SystemInit();
-    if (oled_Init(&g_oled) != OLED_OK) for (;;) { }
-    checkBootloader();
-    if (goBootloader != 0U) enterBootloader();
-    Pomodoro_Init(&app);
-    for (;;) Pomodoro_Service(&app);
+    EC11_CH32_Init();
+    BSP_IRQ_Init();
+    if (oled_Init(g_Pomodoro.devices.display) != OLED_OK) for (;;) { }
+    if (Boot_Check() != 0U) Boot_Enter();
+    Pomodoro_Init(&g_Pomodoro);
+    for (;;) Pomodoro_Service(&g_Pomodoro);
 }

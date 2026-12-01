@@ -1,27 +1,20 @@
 #include "EC11.h"
-#include "ch32v20x.h"
+#include "BSP/IRQ.h"
 
-static uint8_t readButton(void)
+/* 板级回调仅绑定唯一实例，解码和事件状态仍由组件持有。 */
+static void recordEdge(uint8_t ab, uint8_t phaseChanged, uint8_t pressed, uint32_t now)
 {
-    return (GPIOA->INDR & (1U << 5)) == 0U;
+    EC11_RecordEdge(&g_EC11, ab, phaseChanged, pressed, now);
 }
 
-static uint32_t lock(void)
+void EC11_CH32_Init(void)
 {
-    uint32_t enabled = NVIC_GetStatusIRQ(EXTI9_5_IRQn);
-    NVIC_DisableIRQ(EXTI9_5_IRQn);
-    return enabled;
+    g_EC11.previousAB = BSP_EC11_ReadAB();
+    BSP_EC11_Bind(recordEdge);
 }
 
-static void unlock(uint32_t enabled)
-{
-    if (enabled != 0U) NVIC_EnableIRQ(EXTI9_5_IRQn);
-}
-
-static const EC11Hardware hardware = {
-    .readButton = readButton,
-    .lock = lock,
-    .unlock = unlock,
+EC11 g_EC11 = {
+    .readButton = BSP_EC11_ReadButton,
+    .lock = BSP_EC11_Lock,
+    .unlock = BSP_EC11_Unlock,
 };
-
-EC11 g_ec11 = {.hardware = &hardware};
