@@ -1,13 +1,6 @@
 #include "pomodoro.h"
 
-const Preferences DefaultPreferences = {
-    .display = {.brightness = 3},
-    .sound = {.volume = 2, .muted = 0},
-    .presets = {
-        .items = {{25, 5}, {50, 10}, {15, 3}},
-        .count = 2,
-    },
-};
+enum { PRESET_MIN_MINUTES = 1, PRESET_MAX_MINUTES = 99 };
 
 static const struct {
     uint8_t minimum; // 设置编辑允许的最小值，由编译期配置决定。
@@ -28,6 +21,28 @@ uint8_t Pomodoro_GetSetting(const Preferences *const prefs, Setting setting)
     case PRESET_COUNT: return prefs->presets.count;
     default: return 0;
     }
+}
+
+// ============================================================================
+// 配置业务校验，负责将 Flash 返回的外部数据限制在编辑业务允许的范围内。
+// ============================================================================
+// 1. 共用设置项范围检查显示和声音参数、可见预设数；2. 检查全部预设，包括隐藏项。
+uint8_t Pomodoro_ValidatePreferences(const Preferences *const prefs)
+{
+    // 1. 读取后先验证，再允许业务使用配置索引、亮度档位和声音参数。
+    for (Setting setting = 0U; setting < SETTING_COUNT; ++setting) {
+        uint8_t value = Pomodoro_GetSetting(prefs, setting);
+        if (value < SettingLimits[setting].minimum || value > SettingLimits[setting].maximum)
+            return 0U;
+    }
+    // 2. 隐藏预设以后可能重新显示，其参数也必须保持合法。
+    for (uint8_t index = 0U; index < POMODORO_PRESET_CAPACITY; ++index) {
+        const Preset *preset = &prefs->presets.items[index];
+        if (preset->focusMinutes < PRESET_MIN_MINUTES || preset->focusMinutes > PRESET_MAX_MINUTES ||
+            preset->breakMinutes < PRESET_MIN_MINUTES || preset->breakMinutes > PRESET_MAX_MINUTES)
+            return 0U;
+    }
+    return 1U;
 }
 
 static void setSetting(Preferences *const prefs, Setting setting, uint8_t value)
@@ -67,7 +82,7 @@ void Pomodoro_Turn(Pomodoro *const app, int steps)
     case EDIT_PRESET: {
         Preset *p = &app->prefs.presets.items[nav->selectedPreset];
         uint8_t *minutes = nav->editor.editingBreak ? &p->breakMinutes : &p->focusMinutes;
-        *minutes = clamp(*minutes + steps, 1, 99);
+        *minutes = clamp(*minutes + steps, PRESET_MIN_MINUTES, PRESET_MAX_MINUTES);
         break;
     }
     case SETTINGS:

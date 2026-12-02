@@ -5,6 +5,10 @@
 #include "I2C.h"
 #include "clocktick.h"
 #include "TIM.h"
+/* 启动擦写测试与配置区共用第一页，正常使用配置存储时必须关闭。 */
+#define DEBUG_PERIPHERALTEST_ENABLE 0
+#include "DEBUG/PeripheralTest.h"
+
 
 // ============================================================================
 // 板级初始化，负责依次准备系统时钟、GPIO、PWM、时基和 I2C DMA。
@@ -13,6 +17,8 @@
 void BSP_SystemInit(void)
 {
     SystemInit();          /* HSE 8 MHz → 系统时钟 144 MHz */
+
+    DEBUG_PERIPHERALTEST();
     BSP_GPIO_Init();       /* PA5~7 旋钮输入，APB1 分频到 36 MHz */
     BSP_TIM_Init();        /* TIM3_CH4 就绪，PB1 默认低电平。 */
     BSP_ClockTick5ms_Init(); /* SysTick 每 5 ms 中断一次 */
