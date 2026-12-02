@@ -134,6 +134,16 @@ SECTIONS
 		PROVIDE( _edata = .);
 	} >RAM AT>FLASH
 
+
+	
+
+
+
+
+
+
+
+
 	.bss :
 	{
 		. = ALIGN(4);

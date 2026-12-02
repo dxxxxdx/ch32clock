@@ -44,6 +44,7 @@ set(ARCH_FLAGS -march=rv32imacxw -mabi=ilp32 -msmall-data-limit=8)
 add_executable(${TARGET_NAME}
         main.c
         App/pomodoro.c
+        App/Config/Preferences.c
         App/service.c
         App/display.c
         App/digit_font.c
@@ -51,6 +52,7 @@ add_executable(${TARGET_NAME}
         BSP/GPIO.c
         BSP/clocktick.c
         BSP/TIM.c
+        BSP/Flash.c
         BSP/I2C.c
         BSP/IRQ.c
         Component/oled/oled.c
@@ -62,7 +64,34 @@ add_executable(${TARGET_NAME}
         bootLoader/bootCfg.c
         Startup/startup_ch32v20x_D6.S
         User/system_ch32v20x.c
+        DEBUG/PeripheralTest.c
+        DEBUG/PeripheralTest.h
+        Component/InternalFlash/InternalFlash.c
+        Component/InternalFlash/InternalFlash.h
+        Component/InternalFlash/InternalFlash_ch32.c
+        Component/InternalFlash/InternalFlash_ch32.h
+        App/Config/Preferences.h
+        App/Config/FlashTypes.h
 )
+
+# Debug 默认固定为六字节全零，避免重新编译后上电清理调试配置；需要时显式启用时间戳。
+option(PRESET_CONFIG_DEBUG_TIMESTAMP "Debug 配置版本使用构建时间戳" OFF)
+set(PRESET_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/PresetBuildVersion.h")
+add_custom_target(preset_build_version
+        COMMAND "${CMAKE_COMMAND}" "-DOUTPUT_FILE=${PRESET_VERSION_HEADER}"
+            "-DBUILD_CONFIG=$<CONFIG>"
+            "-DDEBUG_TIMESTAMP=${PRESET_CONFIG_DEBUG_TIMESTAMP}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GeneratePresetBuildVersion.cmake"
+        BYPRODUCTS "${PRESET_VERSION_HEADER}"
+        COMMENT "生成配置版本宏（Debug 默认固定为全零）"
+        VERBATIM
+)
+add_dependencies(${TARGET_NAME} preset_build_version)
+target_compile_options(${TARGET_NAME} PRIVATE
+        "$<$<COMPILE_LANGUAGE:C>:-include>"
+        "$<$<COMPILE_LANGUAGE:C>:${PRESET_VERSION_HEADER}>"
+)
+
 # 运行期 BSP 直接操作厂家寄存器宏；仅保留强关联启动的厂家系统时钟实现。
 target_include_directories(${TARGET_NAME} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -86,6 +115,8 @@ target_link_options(${TARGET_NAME} PRIVATE
         -msave-restore "-T${LINKER_SCRIPT}" -nostartfiles
         -Wl,--gc-sections "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}.map"
         --specs=nano.specs --specs=nosys.specs -Wl,--print-memory-usage
+        # 配置读取尚未接入时，也必须将版本常量保留在固件 Flash 中。
+        -Wl,--undefined=PreferencesVersion
 )
 set_property(TARGET ${TARGET_NAME} APPEND PROPERTY LINK_DEPENDS "${LINKER_SCRIPT}")
 

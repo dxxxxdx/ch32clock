@@ -2,12 +2,13 @@
 #define POMODORO_H
 
 #include <stdint.h>
+#include "App/Config/Preferences.h"
 #include "Component/EC11/EC11.h"
 #include "Component/buzzer/buzzer.h"
+#include "Component/InternalFlash/InternalFlash.h"
 #include "Component/oled/oled.h"
 
 enum {
-    POMODORO_PRESET_CAPACITY = 3,
     POMODORO_TICKS_PER_SECOND = 200,
     POMODORO_TICKS_PER_MINUTE = 60 * POMODORO_TICKS_PER_SECOND,
 };
@@ -18,31 +19,6 @@ typedef uint8_t Setting;
 enum { BRIGHTNESS, VOLUME, MUTE, PRESET_COUNT, SETTING_COUNT };
 typedef uint8_t Gesture;
 enum { NO_CLICK, CLICK, BACK };
-
-typedef struct {
-    uint8_t focusMinutes; // 专注时长，编辑业务限制为 1～99 分钟。
-    uint8_t breakMinutes; // 休息时长，编辑业务限制为 1～99 分钟。
-} Preset;
-
-typedef struct {
-    uint8_t brightness; // 显示亮度档位，配置业务限制为 1～5。
-} DisplayConfig;
-
-typedef struct {
-    uint8_t volume; // 提示音音量档位，配置业务限制为 1～5。
-    uint8_t muted; // 静音标志位，仅由配置业务维护。
-} SoundConfig;
-
-typedef struct {
-    Preset items[POMODORO_PRESET_CAPACITY]; // 本配置持有的全部预设，隐藏项仍保留参数。
-    uint8_t count; // 可见预设数，配置业务限制为 1～POMODORO_PRESET_CAPACITY。
-} PresetConfig;
-
-typedef struct {
-    DisplayConfig display; // 本配置持有的显示参数。
-    SoundConfig sound; // 本配置持有的声音参数。
-    PresetConfig presets; // 本配置持有的计时预设。
-} Preferences;
 
 typedef struct {
     uint8_t value; // 设置编辑暂存值，确认后才写入用户配置。
@@ -77,6 +53,7 @@ typedef struct {
     OLED *const display; // 引用外部显示组件，初始化后不再替换。
     EC11 *const encoder; // 引用外部编码器组件，初始化后不再替换。
     Buzzer *const buzzer; // 引用外部蜂鸣器组件，初始化后不再替换。
+    ConfigManager *const configManager ; //引用配置管理器 ，初始化后不再替换。
     const volatile uint32_t *const tick5ms; // 引用中断更新的 5 ms 时基。
 } PomodoroDevices;
 
@@ -116,8 +93,11 @@ uint8_t Pomodoro_AdvanceTimer(Pomodoro *app, uint32_t elapsed);
 uint32_t Pomodoro_SecondsRemaining(const Pomodoro *app);
 Gesture Pomodoro_SampleButton(Button *button, uint8_t down, uint32_t now);
 uint8_t Pomodoro_GetSetting(const Preferences *prefs, Setting setting);
+/* prefs 必须有效；Flash 读取结果通过本业务检查后才能更新运行配置。 */
+uint8_t Pomodoro_ValidatePreferences(const Preferences *prefs);
 
-/* 外设和 OLED 初始化后调用；Service 必须在 Init 之后反复调用。 */
+/* 全部设备引用必须有效；外设和 OLED 初始化后调用，读取配置并在未静音时启动 30ms 上电提示音。
+ * Service 必须在 Init 返回后反复调用，负责到时停止提示音及在退出配置页面时合并保存。 */
 void Pomodoro_Init(Pomodoro *app);
 void Pomodoro_Service(Pomodoro *app);
 
