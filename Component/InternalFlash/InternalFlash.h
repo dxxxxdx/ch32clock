@@ -7,13 +7,13 @@
 
 #include <stdint.h>
 
-#include "App/Config/Preferences.h"
+#include "App/Config/UserData.h"
 #include "App/Config/FlashTypes.h"
 
 /* 配置区仅使用连续 8 页，共 2KB；其余 Flash 留给后续功能。 */
 #define CONFIG_PAGE_COUNT 8U
-/* 当前业务配置固定为 10B，实际结构大小由业务层在编译期核对。 */
-#define CONFIG_DATA_BYTES 10U
+/* 每页保存完整 160B 用户数据，由 10 个 16B 应用槽位组成。 */
+#define CONFIG_DATA_BYTES USER_DATA_BYTES
 
 enum {
     CONFIG_REGION_BYTES = CONFIG_PAGE_COUNT * CONFIG_PAGE_BYTES,
@@ -27,15 +27,15 @@ enum {
 
 _Static_assert(CONFIG_PAGE_COUNT >= 2U && CONFIG_PAGE_COUNT < CONFIG_PAGE_NONE,
                "Config region must contain at least two addressable pages");
-_Static_assert(CONFIG_DATA_BYTES > 0U && CONFIG_DATA_BYTES <= CONFIG_PAYLOAD_BYTES,
+_Static_assert(CONFIG_DATA_BYTES > 0U && (uint32_t)CONFIG_DATA_BYTES <= (uint32_t)CONFIG_PAYLOAD_BYTES,
                "Config data must fit within the page payload");
 
 /* 小端存储时为字符 CFG1，仅识别固定页协议，固件版本另用六字节时间表示。 */
 #define CONFIG_PAGE_MAGIC UINT32_C(0x31474643)
-_Static_assert(sizeof(Preferences) == CONFIG_DATA_BYTES,
-               "Preferences must match CONFIG_DATA_BYTES");
+_Static_assert(sizeof(UserData) == CONFIG_DATA_BYTES,
+               "UserData must match CONFIG_DATA_BYTES");
 
-/* 页协议：0～3 标识，4～9 版本，10～11 补零，12～15 序号，16～251 业务数据及补零，
+/* 页协议：0～3 标识，4～9 版本，10～11 补零，12～15 序号，16～175 用户数据，176～251 补零，
  * 252～255 CRC32。CRC 采用反射多项式 0xEDB88320，初值及最终异或均为 0xFFFFFFFF，
  * 覆盖前 252B；页有效性依据标识和 CRC，不依赖擦除后读出的固定值。
  * 空白页要求完整 64 字均等于 CONFIG_ERASED_WORD；业务数据的取值范围由上层检查。 */
@@ -83,12 +83,12 @@ ConfigStatus ConfigManager_Check(ConfigManager *self);
 // 配置读取，负责刷新函数内的静态 RAM 配置，并返回只读指针供业务层使用。
 // ============================================================================
 // 1. 在受保护访问区间内扫描各页，校验标识、CRC 和六字节版本，并选择最新有效记录；
-// 2. 将配置读取到函数内 static Preferences 结果区，读取完成后归还访问现场；
+// 2. 将完整 160B 用户数据读取到函数内 static UserData 结果区，读取完成后归还访问现场；
 // 3. 成功时更新 status 为 CONFIG_OK；失败时将结果区全部字节清零，并由 status 保留失败原因。
 // 返回值始终指向该静态 RAM 结果区，不返回 Flash 地址或栈上对象的地址。
-// 全零配置约定为无效；业务层只读该结果并自行更新状态，默认值也由业务层决定。
+// 全零也是合法用户数据，必须通过 status 区分读取失败；各应用自行决定槽位默认值。
 // 所有调用共享同一结果区，下次调用会覆盖其内容；业务层不得修改或跨调用保留旧快照。
-const Preferences *getUserConfig(ConfigManager *self);
+const UserData *getUserData(ConfigManager *self);
 
 
 // ============================================================================
@@ -98,8 +98,8 @@ const Preferences *getUserConfig(ConfigManager *self);
 // 2. 在本实例 WriteBuffer 中构建标识、版本、最新序号加一、配置和 CRC；无有效记录时序号为 1。
 // 3. 擦除目标页、写入完整 256B，再逐字读回比较；新记录确认前保留原最新有效页。
 // 序号按无符号差值比较，允许 UINT32_MAX 回绕到 0；有效记录的序号跨度必须小于 2^31。
-// Check 必须先完成静态绑定检查；self 和 data 必须有效，data 必须指向合法且非全零的配置。
+// Check 必须先完成静态绑定检查；self 和 userData 必须有效，源数据必须包含完整 160B。
 // 仅在本次调用期间借用源配置，不保留指针；调用者必须依据返回值判断保存是否成功。
-ConfigStatus ConfigManager_Save_Block(ConfigManager *self, const Preferences* data);
+ConfigStatus ConfigManager_Save_Block(ConfigManager *self, const UserData *userData);
 
 #endif //CH32CLOCK_INTERNALFLASH_H

@@ -41,13 +41,25 @@ endif()
 
 # 保留 WCH 工具链架构参数，默认 Debug 使用规范要求的 -Og。
 set(ARCH_FLAGS -march=rv32imacxw -mabi=ilp32 -msmall-data-limit=8)
+
+# OS 和应用库共用编译约定；应用仅通过公共头文件及 OSI 访问系统能力。
+add_library(ch32_app_sdk INTERFACE)
+target_include_directories(ch32_app_sdk INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_features(ch32_app_sdk INTERFACE c_std_11)
+target_compile_options(ch32_app_sdk INTERFACE
+        ${ARCH_FLAGS}
+        -msave-restore -fmax-errors=20 -fmessage-length=0 -fsigned-char
+        -ffunction-sections -fdata-sections -fno-common
+        -Wall -Wextra -Wuninitialized
+        "$<$<CONFIG:Debug>:-Og;-g3>"
+        $<$<COMPILE_LANGUAGE:ASM>:-x>
+        $<$<COMPILE_LANGUAGE:ASM>:assembler-with-cpp>
+)
+
 add_executable(${TARGET_NAME}
         main.c
-        App/pomodoro.c
-        App/Config/Preferences.c
-        App/service.c
-        App/display.c
-        App/digit_font.c
+        App/Config/UserData.c
+        Component/oled/digit_font.c
         BSP/systemInit.c
         BSP/GPIO.c
         BSP/clocktick.c
@@ -70,9 +82,18 @@ add_executable(${TARGET_NAME}
         Component/InternalFlash/InternalFlash.h
         Component/InternalFlash/InternalFlash_ch32.c
         Component/InternalFlash/InternalFlash_ch32.h
-        App/Config/Preferences.h
+        App/Config/UserData.h
         App/Config/FlashTypes.h
+        App/APPManager.c
+        App/APPManager.h
+        App/app.c
+        App/app.h
+        App/OSInterface.c
+        App/OSInterface.h
 )
+
+add_subdirectory(games)
+target_link_libraries(${TARGET_NAME} PRIVATE ch32_app_sdk game_systick)
 
 # Debug 默认固定为六字节全零，避免重新编译后上电清理调试配置；需要时显式启用时间戳。
 option(PRESET_CONFIG_DEBUG_TIMESTAMP "Debug 配置版本使用构建时间戳" OFF)
@@ -101,22 +122,13 @@ target_include_directories(${TARGET_NAME} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/User"
 )
 target_compile_definitions(${TARGET_NAME} PRIVATE CH32V20x_D6)
-target_compile_options(${TARGET_NAME} PRIVATE
-        ${ARCH_FLAGS}
-        -msave-restore -fmax-errors=20 -fmessage-length=0 -fsigned-char
-        -ffunction-sections -fdata-sections -fno-common
-        -Wall -Wextra -Wuninitialized
-        "$<$<CONFIG:Debug>:-Og;-g3>"
-        $<$<COMPILE_LANGUAGE:ASM>:-x>
-        $<$<COMPILE_LANGUAGE:ASM>:assembler-with-cpp>
-)
 target_link_options(${TARGET_NAME} PRIVATE
         ${ARCH_FLAGS}
         -msave-restore "-T${LINKER_SCRIPT}" -nostartfiles
         -Wl,--gc-sections "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}.map"
         --specs=nano.specs --specs=nosys.specs -Wl,--print-memory-usage
         # 配置读取尚未接入时，也必须将版本常量保留在固件 Flash 中。
-        -Wl,--undefined=PreferencesVersion
+        -Wl,--undefined=UserDataVersion
 )
 set_property(TARGET ${TARGET_NAME} APPEND PROPERTY LINK_DEPENDS "${LINKER_SCRIPT}")
 

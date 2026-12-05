@@ -170,11 +170,11 @@ ConfigStatus ConfigManager_Check(ConfigManager *self)
 // 配置读取，负责刷新函数持有的静态结果区并归还只读配置指针。
 // ============================================================================
 // 1. 清零失败结果；2. 扫描并复制最新配置到 RAM；3. 恢复现场并维护读取状态。
-// 调用前必须通过 Check 的静态绑定检查；结果仅借用到下一次 getUserConfig 调用。
-const Preferences *getUserConfig(ConfigManager *self)
+// 调用前必须通过 Check 的静态绑定检查；结果仅借用到下一次 getUserData 调用。
+const UserData *getUserData(ConfigManager *self)
 {
     // 1. 本函数独占结果区，所有调用共享；失败时全部字节保持为 0。
-    static Preferences result;
+    static UserData result;
     memset(&result, 0, sizeof(result));
     ConfigScan scan;
     self->enterFlash(&self->flashState);
@@ -196,7 +196,7 @@ const Preferences *getUserConfig(ConfigManager *self)
 // 配置保存，负责构建新记录、同步轮换物理页并验证完整写入结果。
 // ============================================================================
 // 1. 扫描并选择目标；2. 构建完整页；3. 擦除、写入、逐字比较；4. 归还现场并维护结果。
-ConfigStatus ConfigManager_Save_Block(ConfigManager *self, const Preferences *data)
+ConfigStatus ConfigManager_Save_Block(ConfigManager *self, const UserData *userData)
 {
     // 1. 空白、可回收、最旧有效页依次选用，始终保护原最新有效页。
     ConfigScan scan;
@@ -215,7 +215,7 @@ ConfigStatus ConfigManager_Save_Block(ConfigManager *self, const Preferences *da
     memcpy(&bytes[CONFIG_VERSION_OFFSET], self->version, CONFIG_VERSION_BYTES);
     self->WriteBuffer[CONFIG_SEQUENCE_OFFSET / sizeof(uint32_t)] =
         scan.latestPage == CONFIG_PAGE_NONE ? 1U : scan.latestSequence + 1U;
-    memcpy(&bytes[CONFIG_PAYLOAD_OFFSET], data, CONFIG_DATA_BYTES);
+    memcpy(&bytes[CONFIG_PAYLOAD_OFFSET], userData, CONFIG_DATA_BYTES);
     self->WriteBuffer[CONFIG_CRC_OFFSET / sizeof(uint32_t)] = pageCrc(bytes);
 
     // 3. 平台接口返回前必须空闲；任何失败均保留原最新记录，供下次读取使用。

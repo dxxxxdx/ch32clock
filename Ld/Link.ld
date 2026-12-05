@@ -1,6 +1,8 @@
 ENTRY( _start )
 
-__stack_size = 2048;
+/* 10KiB RAM：低 5KiB 为常驻数据，中间 3KiB 为 App 共享区，最高 2KiB 为向下增长的栈。 */
+__stack_size = 2K;
+__app_ram_size = 3K;
 
 PROVIDE( _stack_size = __stack_size );
 
@@ -37,7 +39,8 @@ SECTIONS
 		*(.rodata*)
 		*(.gnu.linkonce.t.*)
 		. = ALIGN(4);
-	} >FLASH AT>FLASH 
+	} >FLASH AT>FLASH
+
 
 	.fini :
 	{
@@ -160,14 +163,27 @@ SECTIONS
 	PROVIDE( _end = _ebss);
 	PROVIDE( end = . );
 
-    .stack ORIGIN(RAM) + LENGTH(RAM) - __stack_size :
+    /* App 区由加载器初始化，不参与系统启动时的 data 复制和 bss 清零。 */
+    .app_ram ORIGIN(RAM) + LENGTH(RAM) - __stack_size - __app_ram_size (NOLOAD) :
     {
-        PROVIDE( _heap_end = . );   
-        . = ALIGN(4);
+        __app_ram_start = .;
+        . = . + __app_ram_size;
+        __app_ram_end = .;
+    } >RAM
+
+    /* 常驻数据之后的空闲空间最多使用到 App 区起点。 */
+    PROVIDE( _heap_end = __app_ram_start );
+
+    .stack ORIGIN(RAM) + LENGTH(RAM) - __stack_size (NOLOAD) :
+    {
+        . = ALIGN(16);
         PROVIDE(_susrstack = . );
         . = . + __stack_size;
         PROVIDE( _eusrstack = .);
-    } >RAM 
+    } >RAM
+
+    ASSERT(__stack_size + __app_ram_size <= LENGTH(RAM), "App RAM and stack exceed physical RAM")
+    ASSERT(_ebss <= __app_ram_start, "Resident data exceeds 5KiB and overlaps App RAM")
 
 }
 

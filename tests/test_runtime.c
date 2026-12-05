@@ -107,7 +107,7 @@ static void testService(void)
     Pomodoro_Service(&app);
     assert(!app.service.notice.visible);
 
-    app.prefs.sound.muted = 1U;
+    app.userData.sound.muted = 1U;
     app.countdown.inBreak = 0U;
     app.countdown.remainingTicks = 1U;
     ++tick;
@@ -119,7 +119,7 @@ static void testService(void)
     g_EC11.forwardCount = 1U;
     ++tick;
     Pomodoro_Service(&app);
-    assert(g_OLED.contrast == 255U && app.prefs.display.brightness == 3U);
+    assert(g_OLED.contrast == 255U && app.userData.display.brightness == 3U);
 
     tick = UINT32_MAX - 10U;
     buttonDown = 1U;
@@ -194,7 +194,7 @@ static void testDisplay(const char *directory)
     app.navigation.editor.value = 3U;
     Pomodoro_Draw(&app);
     dumpFrame(directory, "preset-count");
-    app.prefs.presets.count = 3U;
+    app.userData.presets.count = 3U;
     app.navigation.page = HOME;
     app.navigation.selectedPreset = 3U;
     Pomodoro_Draw(&app);

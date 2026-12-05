@@ -48,7 +48,9 @@ void EC11_RecordEdge(EC11 *const self, uint8_t ab, uint8_t phaseChanged, uint8_t
 void EC11_Read(EC11 *const self, EC11Input *const input)
 {
     uint32_t previous = self->lock();
-    input->rotation = (int16_t)self->forwardCount - self->reverseCount;
+    input->forwardSteps = self->forwardCount;
+    input->reverseSteps = self->reverseCount;
+    input->rotation = (int16_t)input->forwardSteps - input->reverseSteps;
     input->buttonDown = self->readButton() != 0U;
     self->forwardCount = self->reverseCount = self->pressCount = 0U;
     self->unlock(previous);
