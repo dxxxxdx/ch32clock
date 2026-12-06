@@ -20,6 +20,8 @@ typedef struct EC11 {
 typedef struct {
     int16_t rotation; // 本次取走的正转数减反转数，范围为 -255～255。
     uint8_t buttonDown; // 本次采样的按下状态，归一化为 0 或 1。
+    uint8_t forwardSteps; // 本次取走的正转步数，供管理器独立分发正转回调。
+    uint8_t reverseSteps; // 本次取走的反转步数，供管理器独立分发反转回调。
 } EC11Input;
 
 extern EC11 g_EC11;

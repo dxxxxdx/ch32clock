@@ -32,6 +32,25 @@ void BSP_TIM_Init(void)
     /* 最后才把 PB1 交给定时器，避免配置期间出现高电平。 */
 }
 
+// ============================================================================
+// 蜂鸣器 PWM 输出设置，负责将频率换算为周期，并在同一次调用应用音量。
+// ============================================================================
+// 1. 零频率或零音量静音；2. 按最接近的整数计数换算周期，静音换频后再应用音量。
+void BSP_TIM_SetOutput(uint16_t frequencyHz, uint8_t level)
+{
+    // 1. 先处理静音，频率为零时不得进入周期除法。
+    if (frequencyHz == 0U || level == 0U) {
+        BSP_TIM_DisableOutput();
+        return;
+    }
+
+    // 2. 周期为计数频率除以目标频率，四舍五入；ARR 为周期减一，由底层接口限制范围。
+    uint32_t period = (TIM3_COUNTER_HZ + frequencyHz / 2U) / frequencyHz;
+    BSP_TIM_DisableOutput();
+    BSP_TIM_SetAutoReload(period - 1U);
+    BSP_TIM_SetVolume(level);
+}
+
 void BSP_TIM_SetAutoReload(uint32_t ar)
 {
     if (ar < 1u) ar = 1u;

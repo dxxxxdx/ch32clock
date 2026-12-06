@@ -1,0 +1,5 @@
+add_subdirectory(root)
+add_subdirectory(pomodoro)
+add_subdirectory(dino)
+add_subdirectory(flight)
+add_subdirectory(systick)

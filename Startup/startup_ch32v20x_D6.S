@@ -238,8 +238,8 @@ handle_reset:
 /* Enable interrupt nesting and hardware stack */
 	li t0, 0x3
 	csrw 0x804, t0
-/* Enable global interrupt and configure privileged mode */
-   	li t0, 0x88           
+/* MPP=M，MIE/MPIE=1；管理器及 App 同权限运行，AppGuard 需要访问 mscratch。 */
+    li t0, 0x1888
    	csrw mstatus, t0
 /* Configure the interrupt vector table recognition mode and entry address mode */
  	la t0, _vector_base

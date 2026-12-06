@@ -19,7 +19,7 @@ static uint32_t lock(void)
     return previous;
 }
 static void unlock(uint32_t previous) { irqEnabled = previous; }
-static void setVolume(uint8_t level) { outputVolume = level; }
+static void setOutput(BuzzerTone tone, uint8_t level) { (void)tone; outputVolume = level; }
 static void stop(void) { outputVolume = 0U; }
 
 static OLED_STATUS transmit(OLED *self, uint8_t *data, uint16_t length)
@@ -32,7 +32,7 @@ static OLED_STATUS transmit(OLED *self, uint8_t *data, uint16_t length)
 }
 
 EC11 g_EC11 = {.readButton = readButton, .lock = lock, .unlock = unlock};
-Buzzer g_Buzzer = {.setVolume = setVolume, .stop = stop};
+Buzzer g_Buzzer = {.setOutput = setOutput, .stop = stop};
 volatile uint32_t ClockTick5ms;
 OLED g_OLED = {
     .address = 0x3cU,
@@ -107,7 +107,7 @@ static void testService(void)
     Pomodoro_Service(&app);
     assert(!app.service.notice.visible);
 
-    app.prefs.sound.muted = 1U;
+    app.userData.sound.muted = 1U;
     app.countdown.inBreak = 0U;
     app.countdown.remainingTicks = 1U;
     ++tick;
@@ -119,7 +119,7 @@ static void testService(void)
     g_EC11.forwardCount = 1U;
     ++tick;
     Pomodoro_Service(&app);
-    assert(g_OLED.contrast == 255U && app.prefs.display.brightness == 3U);
+    assert(g_OLED.contrast == 255U && app.userData.display.brightness == 3U);
 
     tick = UINT32_MAX - 10U;
     buttonDown = 1U;
@@ -130,7 +130,7 @@ static void testService(void)
     tick = 5U;
     Pomodoro_Service(&app);
     assert(app.countdown.remainingTicks == 84U);
-    Buzzer_Play(&g_Buzzer, 9U, UINT32_MAX - 10U, 20U);
+    Buzzer_Play(&g_Buzzer, BUZZER_TONE_A4, 9U, UINT32_MAX - 10U, 20U);
     assert(outputVolume == 5U);
     Buzzer_Service(&g_Buzzer, 8U);
     assert(g_Buzzer.ringing);
@@ -194,7 +194,7 @@ static void testDisplay(const char *directory)
     app.navigation.editor.value = 3U;
     Pomodoro_Draw(&app);
     dumpFrame(directory, "preset-count");
-    app.prefs.presets.count = 3U;
+    app.userData.presets.count = 3U;
     app.navigation.page = HOME;
     app.navigation.selectedPreset = 3U;
     Pomodoro_Draw(&app);

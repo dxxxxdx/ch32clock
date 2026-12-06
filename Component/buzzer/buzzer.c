@@ -10,20 +10,22 @@ void Buzzer_Stop(Buzzer *const self)
 }
 
 // ============================================================================
-// 蜂鸣器限时播放，负责记录起始节拍、持续时长并设置输出音量。
+// 蜂鸣器限时播放，负责记录起始节拍、持续时长，并统一设置音调和音量。
 // ============================================================================
-// 零音量或零时长直接停止；非零音量限制到 1～5，周期服务负责到时关闭。
-void Buzzer_Play(Buzzer *const self, uint8_t volume, uint32_t now, uint32_t durationTicks)
+// 1. 静音音调、零音量或零时长直接停止；2. 记录播放状态并分发音调和音量，到时由 Service 关闭。
+void Buzzer_Play(Buzzer *const self, BuzzerTone tone, uint8_t volume, uint32_t now, uint32_t durationTicks)
 {
-    if (volume == 0U || durationTicks == 0U) {
+    // 1. OFF 不进入平台的频率换算，静音请求统一归还给停止接口。
+    if (tone == BUZZER_TONE_OFF || volume == 0U || durationTicks == 0U) {
         Buzzer_Stop(self);
         return;
     }
     if (volume > 5U) volume = 5U;
+    // 2. 更新本次限时播放数据，由同一个平台调用应用音调和音量。
     self->startedAt = now;
     self->durationTicks = durationTicks;
     self->ringing = 1U;
-    self->setVolume(volume);
+    self->setOutput(tone, volume);
 }
 
 // ============================================================================

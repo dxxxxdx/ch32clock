@@ -2,6 +2,6 @@
 #include "BSP/TIM.h"
 
 Buzzer g_Buzzer = {
-    .setVolume = BSP_TIM_SetVolume,
+    .setOutput = BSP_TIM_SetOutput,
     .stop = BSP_TIM_DisableOutput,
 };

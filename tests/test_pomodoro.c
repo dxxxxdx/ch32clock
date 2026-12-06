@@ -4,7 +4,7 @@
 
 static void testPresetCount(void)
 {
-    Pomodoro app = {.prefs = DefaultPreferences};
+    Pomodoro app = {.userData = DefaultUserData};
     Pomodoro_Turn(&app, -1); /* settings card */
     Pomodoro_Press(&app, CLICK);
     Pomodoro_Turn(&app, -1);
@@ -14,25 +14,25 @@ static void testPresetCount(void)
         Pomodoro_Turn(&app, count - app.navigation.editor.value);
         Pomodoro_Press(&app, CLICK);
         Pomodoro_Press(&app, BACK);
-        assert(app.navigation.selectedPreset == count && app.prefs.presets.count == count);
+        assert(app.navigation.selectedPreset == count && app.userData.presets.count == count);
         Pomodoro_Turn(&app, 1);
         assert(app.navigation.selectedPreset == 0);
         Pomodoro_Turn(&app, count);
         Pomodoro_Press(&app, CLICK);
         Pomodoro_Turn(&app, -1);
     }
-    assert(app.prefs.presets.items[1].focusMinutes == 50 && app.prefs.presets.items[2].focusMinutes == 15);
+    assert(app.userData.presets.items[1].focusMinutes == 50 && app.userData.presets.items[2].focusMinutes == 15);
 }
 
 static void testTimer(void)
 {
-    Pomodoro app = {.prefs = DefaultPreferences};
+    Pomodoro app = {.userData = DefaultUserData};
     Pomodoro_Press(&app, BACK); /* edit first preset */
     Pomodoro_Turn(&app, 1);
     Pomodoro_Press(&app, CLICK);
     Pomodoro_Turn(&app, -1);
     Pomodoro_Press(&app, BACK);
-    assert(app.prefs.presets.items[0].focusMinutes == 26 && app.prefs.presets.items[0].breakMinutes == 4);
+    assert(app.userData.presets.items[0].focusMinutes == 26 && app.userData.presets.items[0].breakMinutes == 4);
 
     Pomodoro_Press(&app, CLICK);
     Pomodoro_Press(&app, CLICK);
@@ -51,20 +51,20 @@ static void testTimer(void)
 
 static void testSettings(void)
 {
-    Pomodoro app = {.prefs = DefaultPreferences};
+    Pomodoro app = {.userData = DefaultUserData};
     Pomodoro_Turn(&app, -1);
     Pomodoro_Press(&app, CLICK);
     for (int setting = BRIGHTNESS; setting <= MUTE; ++setting) {
-        uint8_t original = Pomodoro_GetSetting(&app.prefs, (Setting)setting);
+        uint8_t original = Pomodoro_GetSetting(&app.userData, (Setting)setting);
         Pomodoro_Press(&app, CLICK);
         Pomodoro_Turn(&app, 1);
         Pomodoro_Press(&app, BACK);
-        assert(Pomodoro_GetSetting(&app.prefs, (Setting)setting) == original);
+        assert(Pomodoro_GetSetting(&app.userData, (Setting)setting) == original);
 
         Pomodoro_Press(&app, CLICK);
         Pomodoro_Turn(&app, 1);
         Pomodoro_Press(&app, CLICK);
-        assert(Pomodoro_GetSetting(&app.prefs, (Setting)setting) == original + 1);
+        assert(Pomodoro_GetSetting(&app.userData, (Setting)setting) == original + 1);
         Pomodoro_Turn(&app, 1);
     }
 }
