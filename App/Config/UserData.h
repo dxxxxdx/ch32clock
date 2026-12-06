@@ -11,28 +11,6 @@ enum {
     USER_DATA_BYTES = APP_DATA_BYTES * USER_DATA_APP_COUNT,
 };
 
-enum { POMODORO_PRESET_CAPACITY = 3 };
-
-/* 业务层与存储组件共用的数据约定，仅定义配置布局，不引用设备或业务实例。 */
-typedef struct {
-    uint8_t focusMinutes; // 专注时长，编辑业务限制为 1～99 分钟。
-    uint8_t breakMinutes; // 休息时长，编辑业务限制为 1～99 分钟。
-} Preset;
-
-typedef struct {
-    uint8_t brightness; // 显示亮度档位，配置业务限制为 1～5。
-} DisplayConfig;
-
-typedef struct {
-    uint8_t volume; // 提示音音量档位，配置业务限制为 1～5。
-    uint8_t muted; // 静音标志位，仅由配置业务维护。
-} SoundConfig;
-
-typedef struct {
-    Preset items[POMODORO_PRESET_CAPACITY]; // 本配置持有的全部预设，隐藏项仍保留参数。
-    uint8_t count; // 可见预设数，配置业务限制为 1～POMODORO_PRESET_CAPACITY。
-} PresetConfig;
-
 /* 每个应用独占一个槽位，槽内布局由对应应用自行解释。 */
 typedef struct {
     uint8_t data[APP_DATA_BYTES]; // 本应用持有的 16 字节用户数据。

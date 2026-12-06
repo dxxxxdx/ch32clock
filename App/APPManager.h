@@ -6,6 +6,7 @@
 #define CH32CLOCK_APPMANAGER_H
 
 #include <stdint.h>
+#include "BSP/AppGuard.h"
 #include "app.h"
 #include "OSInterface.h"
 #include "Config/UserData.h"
@@ -54,9 +55,11 @@ typedef struct {
 typedef struct {
     const AppDescriptor *current; // 引用当前应用描述，未启动应用时为空。
     const AppDescriptor *pending; // 引用待切换应用描述，为空表示没有切换请求。
-    uint32_t lastTick5ms; // 上一次业务调度的 5 ms 节拍，用于计算经过时间。
+    uint32_t lastTick5ms; // 上一轮主循环的 5ms 节拍，用于输入采样及传给 App 的经过时间。
     enum OS_RESULT status; // 最近一次初始化或应用切换的结果，仅由管理器更新。
     APPManagerPhase phase; // 初始化、空闲、运行和切换阶段，仅由管理器维护。
+    uint8_t timedOut; // 最近一次 App 调用超时标志位，由调用边界置位并由强退处理清零。
+    BSPAppGuard guard; // 持有本轮 App 的管理器返回现场和 5ms 执行预算。
 } APPManagerRuntime;
 
 /*
@@ -71,18 +74,22 @@ typedef struct APPManager {
     const uint8_t appCount; // 注册表项数
     APPManagerWorkspace workspace; // 本管理器持有的共享应用区引用及容量约定。
     UserData userData; // 本管理器持有的完整 160B 用户数据，仅由槽位读写接口更新。
+    SystemSettings settings; // 本管理器常驻持有的默认音量和对比度，启动读取 Root 存档，保存成功后更新。
     APPManagerInputState input; // 本管理器持有的按键消抖和手势识别状态。
     APPManagerRuntime runtime; // 本管理器持有的当前应用、切换请求及调度状态。
 } APPManager;
 
 extern APPManager g_APPManager;
 
-/* 板级和组件初始化完成、静态依赖绑定后调用一次；检查依赖、读取配置并启动首个应用。
+/* 板级和组件初始化完成、静态依赖绑定后调用一次；读取 0 号 Root 存档中的默认设置，再启动 Root。
+ * 无有效 Root 存档时使用 APPManager 内定义的出厂默认值，不能引用 Root 的共享运行区。
  * 空注册表允许初始化成功并进入空闲状态；应用启动失败时也进入空闲状态，保留失败结果。 */
 OS_RESULT APPManager_Init(APPManager *self);
 
-/* 完成初始化后持续调用；推进常驻设备，在新节拍分发输入和业务，并处理应用切换。
- * App 回调必须及时返回，禁止在回调中重入 Init 或 Service。 */
+/* 完成初始化后持续调用；每轮推进常驻设备和 App service，仅输入识别等待新 5ms 节拍。
+ * 本轮输入与 service 共用 5ms 预算；init、exit 各有独立预算，仅 OSI 存档读写暂停计时。
+ * 超时跳过 exit 并重启 0 号应用；0 号应用再次启动超时则进入空闲，保留 OS_ERROR。
+ * 接管依赖 SysTick 中断可执行；禁止 App 关中断、改写 mscratch 或重入 Init/Service。 */
 void APPManager_Service(APPManager *self);
 
 /* target 必须指向注册表中的应用；已有待处理请求时返回 OS_REJECT。
@@ -96,7 +103,8 @@ OS_RESULT APPManager_RequestSwitch(APPManager *self, const AppDescriptor *target
 OS_RESULT APPManager_LoadAppData(APPManager *self, AppData *appData);
 
 /* 仅在本次调用期间借用 appData；读取最新 UserData 后只替换当前应用槽位。
- * 已有记录且槽位未变化时跳过写入；保存失败时保留上一份完整用户数据。 */
+ * 已有记录且槽位未变化时跳过写入；保存失败时保留上一份完整用户数据及系统默认值。
+ * 0 号槽位必须为有效 RootAppData，成功后更新常驻默认值并应用默认对比度。 */
 OS_RESULT APPManager_SaveAppData_Block(APPManager *self, const AppData *appData);
 
 #endif //CH32CLOCK_APPMANAGER_H

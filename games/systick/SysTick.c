@@ -1,4 +1,5 @@
 #include "SysTick.h"
+#include "SysTickLogo.h"
 #include <string.h>
 
 enum {
@@ -104,6 +105,14 @@ static void onPressed(void)
 }
 
 // ============================================================================
+// 长按回调，负责向管理器提交返回 0 号 Root 的请求，当前回调归还后再切换。
+// ============================================================================
+static void onLongPress(void)
+{
+    (void)OSI.requestSwitch(0U);
+}
+
+// ============================================================================
 // 应用初始化，负责恢复计数、绘制各项标题并提交首帧。
 // ============================================================================
 static OS_RESULT init(void)
@@ -117,20 +126,20 @@ static OS_RESULT init(void)
     if (result != OS_ACCEPT) return result;
     result = OSI.setString(2U, "Button presses", 14U);
     if (result != OS_ACCEPT) return result;
-    result = OSI.setString(4U, "Saved count", 11U);
+    result = OSI.setString(4U, "Saved (every 10)", 16U);
     if (result != OS_ACCEPT) return result;
-    result = OSI.setString(6U, "Save every 10 presses", 21U);
+    result = OSI.setString(6U, "Hold: return to Root", 20U);
     if (result != OS_ACCEPT) return result;
     return draw();
 }
 
 // ============================================================================
-// 应用周期服务，负责在每个新业务节拍提交当前真实的系统计数。
+// 应用主循环服务，负责获得每轮时间片，并在节拍变化后更新计数画面。
 // ============================================================================
 static void service(uint32_t elapsedTicks)
 {
-    // 调度间隔由管理器维护，显示值直接读取 OSI，包含启动以来的全部节拍。
-    (void)elapsedTicks;
+    // 主循环会持续分发时间片，本演示仅在真实计数变化后重新绘图。
+    if (elapsedTicks == 0U) return;
     (void)draw();
 }
 
@@ -139,9 +148,10 @@ static const AppImage Image = {
     .ramSize = sizeof(SysTickState),
 };
 
-/* 描述符和只读镜像描述常驻 Flash，仅注册按下回调，每十次保存一次。 */
+/* 描述符和只读镜像描述常驻 Flash，每十次按下保存一次，长按返回 Root。 */
 const AppDescriptor g_SysTickApp = {
     .name = "SysTick",
+    .Logo = &SysTickLogo,
     .image = &Image,
     .ops = {
         .init = init,
@@ -149,5 +159,6 @@ const AppDescriptor g_SysTickApp = {
     },
     .input = {
         .onPressed = onPressed,
+        .onLongPress = onLongPress,
     },
 };

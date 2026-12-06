@@ -19,7 +19,7 @@ static uint32_t lock(void)
     return previous;
 }
 static void unlock(uint32_t previous) { irqEnabled = previous; }
-static void setVolume(uint8_t level) { outputVolume = level; }
+static void setOutput(BuzzerTone tone, uint8_t level) { (void)tone; outputVolume = level; }
 static void stop(void) { outputVolume = 0U; }
 
 static OLED_STATUS transmit(OLED *self, uint8_t *data, uint16_t length)
@@ -32,7 +32,7 @@ static OLED_STATUS transmit(OLED *self, uint8_t *data, uint16_t length)
 }
 
 EC11 g_EC11 = {.readButton = readButton, .lock = lock, .unlock = unlock};
-Buzzer g_Buzzer = {.setVolume = setVolume, .stop = stop};
+Buzzer g_Buzzer = {.setOutput = setOutput, .stop = stop};
 volatile uint32_t ClockTick5ms;
 OLED g_OLED = {
     .address = 0x3cU,
@@ -130,7 +130,7 @@ static void testService(void)
     tick = 5U;
     Pomodoro_Service(&app);
     assert(app.countdown.remainingTicks == 84U);
-    Buzzer_Play(&g_Buzzer, 9U, UINT32_MAX - 10U, 20U);
+    Buzzer_Play(&g_Buzzer, BUZZER_TONE_A4, 9U, UINT32_MAX - 10U, 20U);
     assert(outputVolume == 5U);
     Buzzer_Service(&g_Buzzer, 8U);
     assert(g_Buzzer.ringing);

@@ -129,7 +129,7 @@ typedef struct
  */
 __attribute__( ( always_inline ) ) RV_STATIC_INLINE void __enable_irq()
 {
-  __asm volatile ("csrs 0x800, %0" : : "r" (0x88) );
+  __asm volatile ("csrs 0x800, %0" : : "r" (0x88) : "memory" );
 }
 
 /*********************************************************************
@@ -141,8 +141,29 @@ __attribute__( ( always_inline ) ) RV_STATIC_INLINE void __enable_irq()
  */
 __attribute__( ( always_inline ) ) RV_STATIC_INLINE void __disable_irq()
 {
-  __asm volatile ("csrc 0x800, %0" : : "r" (0x88) );
-  __asm volatile ("fence.i");
+  __asm volatile ("csrc 0x800, %0" : : "r" (0x88) : "memory" );
+  __asm volatile ("fence.i" ::: "memory");
+}
+
+// ============================================================================
+// 中断现场保存，负责原子读取 gintenr 并关闭 MIE、MPIE，仅归还给匹配的 restore。
+// ============================================================================
+__attribute__( ( always_inline ) ) RV_STATIC_INLINE uint32_t __save_irq(void)
+{
+  uint32_t previous;
+  __asm volatile ("csrrc %0, 0x800, %1"
+                  : "=r" (previous) : "r" (0x88U) : "memory");
+  __asm volatile ("fence.i" ::: "memory");
+  return previous;
+}
+
+// ============================================================================
+// 中断现场归还，仅恢复 save 前已使能的 MIE、MPIE，保持外层关中断区间有效。
+// ============================================================================
+// 必须与 save 成对嵌套使用，临界区内不得自行开启中断。
+__attribute__( ( always_inline ) ) RV_STATIC_INLINE void __restore_irq(uint32_t previous)
+{
+  __asm volatile ("csrs 0x800, %0" :: "r" (previous & 0x88U) : "memory");
 }
 
 /*********************************************************************

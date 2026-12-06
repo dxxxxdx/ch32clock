@@ -5,6 +5,10 @@
 #include "APPManager.h"
 #include "BSP/clocktick.h"
 #include "Component/InternalFlash/InternalFlash_ch32.h"
+#include "games/root/Root.h"
+#include "games/pomodoro/Pomodoro.h"
+#include "games/dino/Dino.h"
+#include "games/flight/Flight.h"
 #include "games/systick/SysTick.h"
 #include <string.h>
 
@@ -15,6 +19,82 @@ enum {
 };
 
 typedef uint32_t APPManagerWord __attribute__((may_alias));
+
+/* 出厂默认值由系统定义并常驻 Flash，不依赖 Root 的装载、退出或共享 RAM 生命周期。 */
+static const SystemSettings DefaultSettings __attribute__((section(".rodata.DefaultSettings"))) = {
+    .volume = 2U,
+    .contrast = 0xCFU,
+};
+
+// ============================================================================
+// Root 存档解析，负责检查格式与音量范围，成功后才更新调用方的设置对象。
+// ============================================================================
+// 全零槽位及原 SysTick demo 存档均不匹配格式标识，由调用方保留出厂默认值。
+static uint8_t readRootSettings(const AppData *appData, SystemSettings *settings)
+{
+    RootAppData record;
+    memcpy(&record, appData->data, sizeof(record));
+    if (record.magic != ROOT_APP_DATA_MAGIC || record.settings.volume > 5U) return 0U;
+    *settings = record.settings;
+    return 1U;
+}
+
+// ============================================================================
+// 时基中断回调，负责检查当前 App 时间片，不在中断里执行应用业务。
+// ============================================================================
+static void onTick5ms(void *context, uint32_t now)
+{
+    (void)now;
+    APPManager *self = context;
+    BSP_AppGuard_Check(&self->runtime.guard);
+}
+
+// ============================================================================
+// App 统一调用入口，负责保存管理器现场、启动 5ms 软件看门狗并执行 App 回调。
+// ============================================================================
+// entry 引用管理器的适配函数，BSP_AppGuard_Run 调用 entry(self)，再由适配函数分发：
+// initializeApp -> 当前 AppOps.init()，进入应用时调用。
+// serviceApp    -> 本轮输入回调及 AppOps.service(elapsedTicks)，每轮主循环调用。
+// exitApp       -> 当前 AppOps.exit()，正常切出且应用提供 exit 时调用。
+// init、exit 每次各有独立的 5ms 预算；serviceApp 内的一轮输入与 service 共用一次预算。
+//
+// 1. BSP_AppGuard_Run 先将管理器的栈指针、返回地址和寄存器现场保存到 runtime.guard，
+//    再由 Begin 记录起始时间、开启看门狗检查，最后调用 entry(self) 执行上述 App 业务。
+//    正常归还时由 End 停止计时并复查耗时，未超时则恢复管理器现场并返回 0。
+//    超时由 SysTick 检查、Pause 进入前检查或 End 复查判定；强退路径丢弃 App 调用栈，
+//    恢复管理器现场后返回 1；中断可执行时，App 即使一直不返回，也能由 SysTick 接管后归还。
+//    OSI 的 loadAppData/saveAppData_Block 期间暂停计时，恢复后继续使用本轮剩余预算。
+// 2. 将超时结果写入 timedOut；超时统一将 runtime.status 设为 OS_ERROR。
+// 3. 向调用方返回超时标志；调用方负责执行 recoverTimeout，跳过旧 App 的 exit 并重启 0 号 App。
+// 返回值仅表示是否超时；init/exit 的 OS_RESULT 由适配函数写入 runtime.status，service 没有返回结果。
+// 仅允许在管理器主循环中串行调用，App 回调不得重入本入口。
+static uint8_t runApp(APPManager *self, void (*entry)(void *context))
+{
+    // 1. 保存现场、拉起看门狗并调用 entry；正常归还和超时强退均通过 Run 的返回值收尾。
+    self->runtime.timedOut = (uint8_t)BSP_AppGuard_Run(&self->runtime.guard, entry, self);
+    // 2. 未超时时保留适配函数写入的业务结果，超时时统一记录 OS_ERROR。
+    if (self->runtime.timedOut != 0U) self->runtime.status = OS_ERROR;
+    // 3. 这里只归还超时标志，回到管理器调用方后再执行强退恢复。
+    return self->runtime.timedOut;
+}
+
+// ============================================================================
+// 初始化适配，负责在受保护的调用边界内保存 App 初始化返回值。
+// ============================================================================
+static void initializeApp(void *context)
+{
+    APPManager *self = context;
+    self->runtime.status = self->runtime.current->ops.init();
+}
+
+// ============================================================================
+// 退出适配，负责在受保护的调用边界内保存 App 退出返回值。
+// ============================================================================
+static void exitApp(void *context)
+{
+    APPManager *self = context;
+    self->runtime.status = self->runtime.current->ops.exit();
+}
 
 // ============================================================================
 // 应用槽位定位，负责从管理器的注册表取得指定应用唯一的存储序号。
@@ -37,7 +117,7 @@ static uint8_t appIndex(const APPManager *self, const AppDescriptor *app)
 // 工作区已经由 Init 核对；镜像容量和对齐必须允许后续使用 32 位字搬运。
 static uint8_t validApp(const APPManager *self, const AppDescriptor *app)
 {
-    if (app == NULL || app->name == NULL || app->image == NULL ||
+    if (app == NULL || app->name == NULL || app->Logo == NULL || app->image == NULL ||
         app->ops.init == NULL || app->ops.service == NULL) return 0U;
 
     const AppImage *image = app->image;
@@ -92,11 +172,13 @@ static OS_RESULT startApp(APPManager *self, const AppDescriptor *app)
     __asm__ volatile ("mv tp, %0" :: "r" (self->workspace.base) : "memory");
     self->runtime.current = app;
     resetInput(self);
+    oled_setContrast(self->devices.display, self->settings.contrast);
     oled_clearBuffer(self->devices.display);
     oled_Flush(self->devices.display);
 
     // 3. 当前应用在 init 前已绑定，其 AppData 调用仍定位本应用的槽位。
-    OS_RESULT result = app->ops.init();
+    (void)runApp(self, initializeApp);
+    OS_RESULT result = self->runtime.status;
     if (result == OS_ACCEPT) {
         self->runtime.phase = APP_MANAGER_RUNNING;
     } else {
@@ -113,6 +195,23 @@ static OS_RESULT startApp(APPManager *self, const AppDescriptor *app)
 }
 
 // ============================================================================
+// 超时强退，负责丢弃当前 App 及切换请求，跳过 exit 并重新装载 0 号应用。
+// ============================================================================
+// 只尝试一次恢复；0 号应用再次启动超时或拒绝启动时保持空闲，避免恢复递归。
+static void recoverTimeout(APPManager *self)
+{
+    if (self->runtime.timedOut == 0U) return;
+    self->runtime.timedOut = 0U;
+    self->runtime.pending = NULL;
+    self->runtime.current = NULL;
+    self->runtime.phase = APP_MANAGER_IDLE;
+    Buzzer_Stop(self->devices.buzzer);
+    if (self->appCount != 0U) (void)startApp(self, self->apps[0]);
+    self->runtime.timedOut = 0U;
+    self->runtime.status = OS_ERROR;
+}
+
+// ============================================================================
 // 待处理切换，负责等旧应用同意退出后再复用工作区并启动目标。
 // ============================================================================
 // 退出拒绝或失败时保持原应用和工作区；退出成功后目标启动失败则进入空闲。
@@ -122,7 +221,8 @@ static void switchPending(APPManager *self)
     const AppDescriptor *current = self->runtime.current;
     self->runtime.phase = APP_MANAGER_SWITCHING;
     if (current != NULL && current->ops.exit != NULL) {
-        OS_RESULT result = current->ops.exit();
+        if (runApp(self, exitApp) != 0U) return;
+        OS_RESULT result = self->runtime.status;
         if (result != OS_ACCEPT) {
             self->runtime.pending = NULL;
             self->runtime.phase = APP_MANAGER_RUNNING;
@@ -206,6 +306,31 @@ static void sampleButton(APPManager *self, const AppInputCallbacks *callbacks,
 }
 
 // ============================================================================
+// 一轮应用分发，负责按节拍识别输入，并在每轮主循环分发 service 时间片。
+// ============================================================================
+// 一轮输入和 service 共用调用边界，elapsed 为零时仅跳过输入采样。
+static void serviceApp(void *context)
+{
+    APPManager *self = context;
+    uint32_t now = *self->devices.tick5ms;
+    uint32_t elapsed = now - self->runtime.lastTick5ms;
+    self->runtime.lastTick5ms = now;
+    const AppDescriptor *app = self->runtime.current;
+    if (elapsed != 0U) {
+        EC11Input input;
+        BSP_AppGuard_Pause(&self->runtime.guard);
+        EC11_Read(self->devices.encoder, &input);
+        BSP_AppGuard_Resume(&self->runtime.guard);
+        if (input.forwardSteps != 0U && app->input.onForward != NULL)
+            app->input.onForward(input.forwardSteps);
+        if (input.reverseSteps != 0U && app->input.onReverse != NULL)
+            app->input.onReverse(input.reverseSteps);
+        sampleButton(self, &app->input, input.buttonDown, now);
+    }
+    app->ops.service(elapsed);
+}
+
+// ============================================================================
 // 管理器初始化，负责核对静态依赖和应用镜像，读取存档并启动注册表首项。
 // ============================================================================
 // 1. 检查依赖、容量和注册表；2. 检查并读取完整 UserData；3. 重置输入并启动首个应用或进入空闲。
@@ -256,19 +381,25 @@ OS_RESULT APPManager_Init(APPManager *self)
     }
     self->userData = *stored;
 
+    // 默认值常驻在管理器；Root 尚未启动就能解析其 0 号存档，零音量与零对比度均合法。
+    self->settings = DefaultSettings;
+    (void)readRootSettings(&self->userData.appData[0], &self->settings);
+
     // 3. 空表不构造虚假应用，系统仍可周期推进显示和蜂鸣器。
     resetInput(self);
     self->runtime.phase = APP_MANAGER_IDLE;
     self->runtime.lastTick5ms = *self->devices.tick5ms;
     self->runtime.status = OS_ACCEPT;
+    BSP_ClockTick5ms_Bind(onTick5ms, self);
     if (self->appCount != 0U) self->runtime.status = startApp(self, self->apps[0]);
+    recoverTimeout(self);
     return self->runtime.status;
 }
 
 // ============================================================================
 // 管理器周期服务，负责推进常驻设备、分发输入和周期回调，并在安全点切换应用。
 // ============================================================================
-// 1. 每轮推进 OLED 和蜂鸣器；2. 接纳外部待处理切换；3. 新节拍分发输入和业务；4. 回调返回后切换。
+// 1. 每轮推进 OLED 和蜂鸣器；2. 接纳待处理切换；3. 每轮分发应用；4. 处理超时或安全切换。
 void APPManager_Service(APPManager *self)
 {
     if (self == NULL || (self->runtime.phase != APP_MANAGER_IDLE &&
@@ -281,29 +412,24 @@ void APPManager_Service(APPManager *self)
     if (self->runtime.pending != NULL) {
         const AppDescriptor *previous = self->runtime.current;
         switchPending(self);
+        if (self->runtime.timedOut != 0U) {
+            recoverTimeout(self);
+            return;
+        }
         if (self->runtime.current != previous || self->runtime.phase != APP_MANAGER_RUNNING) return;
         // 旧应用拒绝退出时继续其正常调度，避免丢失本轮经过时间。
     }
 
-    // 3. 使用同一时基的无符号差值，跨 uint32_t 回绕仍能计算经过节拍。
-    uint32_t now = *self->devices.tick5ms;
-    uint32_t elapsed = now - self->runtime.lastTick5ms;
-    if (elapsed == 0U) return;
-    self->runtime.lastTick5ms = now;
-    EC11Input input;
-    EC11_Read(self->devices.encoder, &input);
     if (self->runtime.phase != APP_MANAGER_RUNNING) return;
+    // 3. 不再等待新节拍；无新节拍时，service 仍获得 elapsedTicks=0 的一次调用。
+    if (runApp(self, serviceApp) != 0U) {
+        recoverTimeout(self);
+        return;
+    }
 
-    const AppDescriptor *app = self->runtime.current;
-    if (input.forwardSteps != 0U && app->input.onForward != NULL)
-        app->input.onForward(input.forwardSteps);
-    if (input.reverseSteps != 0U && app->input.onReverse != NULL)
-        app->input.onReverse(input.reverseSteps);
-    sampleButton(self, &app->input, input.buttonDown, now);
-    app->ops.service(elapsed);
-
-    // 4. 一批输入和周期回调都属于同一应用，全部返回后才能退出并覆盖其运行区。
+    // 4. 正常切换等本轮回调归还；退出或目标初始化超时也通过同一强退路径收尾。
     if (self->runtime.pending != NULL) switchPending(self);
+    recoverTimeout(self);
 }
 
 // ============================================================================
@@ -344,13 +470,15 @@ OS_RESULT APPManager_LoadAppData(APPManager *self, AppData *appData)
 // ============================================================================
 // 应用数据保存，负责合并当前应用槽位，再分发给 ConfigManager 整块提交。
 // ============================================================================
-// 1. 定位应用并借用提交数据；2. 读取最新整块数据并跳过无变化写入；3. 替换当前槽位并保存。
+// 1. 定位应用并检查 Root 格式；2. 读取最新整块数据；3. 有变化才提交，成功后更新 Root 默认值。
 OS_RESULT APPManager_SaveAppData_Block(APPManager *self, const AppData *appData)
 {
     // 1. 先复制 16 字节提交值，后续更新管理器快照不影响本次借用的数据。
     uint8_t index = appIndex(self, self->runtime.current);
     if (index == USER_DATA_APP_COUNT) return OS_REJECT;
     const AppData incoming = *appData;
+    SystemSettings settings = self->settings;
+    if (index == 0U && readRootSettings(&incoming, &settings) == 0U) return OS_REJECT;
 
     // 2. 每次保存都读取最新整块数据，保留其他应用已经写入的全部槽位。
     ConfigManager *storage = self->devices.configManager;
@@ -358,17 +486,19 @@ OS_RESULT APPManager_SaveAppData_Block(APPManager *self, const AppData *appData)
     ConfigStatus readStatus = storage->status;
     if (readStatus != CONFIG_OK && readStatus != CONFIG_NOT_FOUND) return OS_ERROR;
     self->userData = *stored;
-    if (readStatus == CONFIG_OK &&
-        memcmp(&self->userData.appData[index], &incoming, sizeof(incoming)) == 0) {
-        return OS_ACCEPT;
+    // 3. 无记录或槽位变化时才提交；失败也不更新系统默认值。
+    if (readStatus != CONFIG_OK ||
+        memcmp(&self->userData.appData[index], &incoming, sizeof(incoming)) != 0) {
+        self->userData.appData[index] = incoming;
+        if (ConfigManager_Save_Block(storage, &self->userData) != CONFIG_OK) {
+            // Save_Block 不覆盖读取结果区，失败时恢复上一份完整快照。
+            self->userData = *stored;
+            return OS_ERROR;
+        }
     }
-
-    // 3. 无记录时读取结果为全零；仅替换当前槽位，其余槽位保持刚读取的内容。
-    self->userData.appData[index] = incoming;
-    if (ConfigManager_Save_Block(storage, &self->userData) != CONFIG_OK) {
-        // Save_Block 不覆盖读取结果区，失败时恢复上一份完整快照。
-        self->userData = *stored;
-        return OS_ERROR;
+    if (index == 0U) {
+        self->settings = settings;
+        oled_setContrast(self->devices.display, settings.contrast);
     }
     return OS_ACCEPT;
 }
@@ -377,8 +507,12 @@ OS_RESULT APPManager_SaveAppData_Block(APPManager *self, const AppData *appData)
 extern uint8_t __app_ram_start[];
 extern uint8_t __app_ram_size[];
 
-/* 数组序号对应存档槽位，已分配的顺序必须稳定，新应用在末尾追加。 */
+/* 固定序号：0 Root、1 番茄钟、2 恐龙、3 打飞机、4 SysTick demo；序号同时对应存档槽位。 */
 static const AppDescriptor *const AppTable[] __attribute__((section(".rodata.AppTable"))) = {
+    &g_RootApp,
+    &g_PomodoroApp,
+    &g_DinoApp,
+    &g_FlightApp,
     &g_SysTickApp,
 };
 

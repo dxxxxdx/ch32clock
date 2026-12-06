@@ -63,6 +63,9 @@ add_executable(${TARGET_NAME}
         BSP/systemInit.c
         BSP/GPIO.c
         BSP/clocktick.c
+        BSP/AppGuard.c
+        BSP/AppGuard.S
+        BSP/AppGuard.h
         BSP/TIM.c
         BSP/Flash.c
         BSP/I2C.c
@@ -72,6 +75,7 @@ add_executable(${TARGET_NAME}
         Component/EC11/EC11.c
         Component/EC11/EC11_ch32.c
         Component/buzzer/buzzer.c
+        Component/buzzer/BuzzerTone.h
         Component/buzzer/buzzer_ch32.c
         bootLoader/bootCfg.c
         Startup/startup_ch32v20x_D6.S
@@ -83,17 +87,19 @@ add_executable(${TARGET_NAME}
         Component/InternalFlash/InternalFlash_ch32.c
         Component/InternalFlash/InternalFlash_ch32.h
         App/Config/UserData.h
+        App/Config/SystemSettings.h
         App/Config/FlashTypes.h
         App/APPManager.c
         App/APPManager.h
         App/app.c
         App/app.h
+        App/Logo.h
         App/OSInterface.c
         App/OSInterface.h
 )
 
 add_subdirectory(games)
-target_link_libraries(${TARGET_NAME} PRIVATE ch32_app_sdk game_systick)
+target_link_libraries(${TARGET_NAME} PRIVATE ch32_app_sdk app_root game_pomodoro game_dino game_flight game_systick)
 
 # Debug 默认固定为六字节全零，避免重新编译后上电清理调试配置；需要时显式启用时间戳。
 option(PRESET_CONFIG_DEBUG_TIMESTAMP "Debug 配置版本使用构建时间戳" OFF)

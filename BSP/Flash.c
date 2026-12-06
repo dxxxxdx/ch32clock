@@ -5,7 +5,6 @@
  * 本文件及所调用代码均随工程链接到前 32KB 零等待执行区。 */
 enum {
     CH32_FLASH_WRITE_BUSY = 0x02U,
-    CH32_INTERRUPT_ENABLE = 0x88U,
 };
 
 // ============================================================================
@@ -23,11 +22,8 @@ static void waitFlash(uint32_t busyMask)
 // 1. 保存原中断状态并清除使能位；2. 保存原分频并设为 SYSCLK/4；3. 确认控制器空闲。
 void BSP_FlashEnter(ConfigFlashState *state)
 {
-    // 1. 使用与厂家 __disable_irq 相同的 CSR 和掩码，保留原状态供归还。
-    uint32_t interruptState;
-    __asm__ volatile ("csrrc %0, 0x800, %1"
-                      : "=r" (interruptState) : "r" (CH32_INTERRUPT_ENABLE) : "memory");
-    state->interruptState = interruptState;
+    // 1. 使用 core 接口保存中断现场，归还前保持关闭。
+    state->interruptState = __save_irq();
     // 2. 本项目 SYSCLK 固定为 144MHz，除以 4 后 HCLK 为 36MHz，不超过 Flash 的 60MHz 限制。
     state->clockConfig = RCC->CFGR0;
     RCC->CFGR0 = (state->clockConfig & ~RCC_HPRE) | RCC_HPRE_DIV4;
@@ -50,8 +46,7 @@ void BSP_FlashLeave(const ConfigFlashState *state)
     RCC->CFGR0 = state->clockConfig;
     __asm__ volatile ("fence iorw, iorw" ::: "memory");
     // 3. 原来已经关中断的调用者保持关闭，不无条件开中断。
-    __asm__ volatile ("csrs 0x800, %0"
-                      : : "r" (state->interruptState & CH32_INTERRUPT_ENABLE) : "memory");
+    __restore_irq(state->interruptState);
 }
 
 // ============================================================================

@@ -10,8 +10,8 @@
 #include "App/Config/UserData.h"
 #include "App/Config/FlashTypes.h"
 
-/* 配置区仅使用连续 8 页，共 2KB；其余 Flash 留给后续功能。 */
-#define CONFIG_PAGE_COUNT 8U
+/* 配置区使用连续 32 个 256B 页，共 8KiB；全部应用的存档共同参与轮换。 */
+#define CONFIG_PAGE_COUNT 32U
 /* 每页保存完整 160B 用户数据，由 10 个 16B 应用槽位组成。 */
 #define CONFIG_DATA_BYTES USER_DATA_BYTES
 
