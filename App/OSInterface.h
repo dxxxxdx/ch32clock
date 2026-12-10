@@ -45,6 +45,7 @@ typedef struct AppServices {
     const char *(*getAppName)(uint8_t appIndex); // 引用 Flash 中常驻的应用名称，序号越界时返回空指针。
     OS_RESULT (*getSystemSettings)(SystemSettings *settings); // 向有效对象复制管理器当前默认值，仅访问常驻 RAM。
     const Logo *(*getAppLogo)(uint8_t appIndex); // 引用 Flash 中常驻的 32×32 应用图标，序号越界时返回空指针。
+    uint32_t (*getRandom)(void); // 读取 HSE 起振计时生成的启动随机种子。
 
 } AppServices;
 

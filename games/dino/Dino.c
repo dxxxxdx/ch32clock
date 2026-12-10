@@ -51,7 +51,11 @@ static void resetGame(DinoState *self)
 {
     for (uint8_t index = 0U; index < OBSTACLE_COUNT; ++index) self->obstacles[index].active = 0U;
     self->distance = 0U;
-    self->random = (OSI.getSysTick5ms() ^ UINT32_C(0xA341316C)) | 1U;
+    uint32_t seed = OSI.getRandom() + OSI.getSysTick5ms() + UINT32_C(0xA341316C);
+    seed ^= seed << 13U;
+    seed ^= seed >> 17U;
+    seed ^= seed << 5U;
+    self->random = seed | 1U;
     self->heightQ8 = self->velocityQ8 = 0;
     self->stepTicks = self->frameTicks = self->worldSteps = 0U;
     self->spawnGap = 70U;

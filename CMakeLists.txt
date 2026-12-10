@@ -96,6 +96,8 @@ add_executable(${TARGET_NAME}
         App/Logo.h
         App/OSInterface.c
         App/OSInterface.h
+        BSP/random.c
+        BSP/random.h
 )
 
 add_subdirectory(games)

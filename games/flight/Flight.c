@@ -78,7 +78,11 @@ static void resetGame(FlightState *self)
     for (uint8_t index = 0U; index < BULLET_COUNT; ++index) self->bullets[index].active = 0U;
     for (uint8_t index = 0U; index < ENEMY_COUNT; ++index) self->enemies[index].active = 0U;
     self->score = 0U;
-    self->random = (OSI.getSysTick5ms() ^ UINT32_C(0x6D2B79F5)) | 1U;
+    uint32_t seed = OSI.getRandom() + OSI.getSysTick5ms() + UINT32_C(0x6D2B79F5);
+    seed ^= seed << 13U;
+    seed ^= seed >> 17U;
+    seed ^= seed << 5U;
+    self->random = seed | 1U;
     self->shipX = (OS_DISPLAY_WIDTH - SHIP_WIDTH) / 2U;
     self->stepTicks = self->frameTicks = self->worldSteps = 0U;
     self->fireDelay = 1U;

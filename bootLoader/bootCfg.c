@@ -3,6 +3,7 @@
 #include "BSP/clocktick.h"
 #include "Component/EC11/EC11.h"
 #include "Component/oled/oled.h"
+#include "ch32v20x.h"
 
 uint8_t Boot_Check(void)
 {
@@ -11,9 +12,27 @@ uint8_t Boot_Check(void)
 }
 
 /* 原项目尚未实现系统 BootLoader 跳转，保持原有停留行为。 */
-static void jumpToWchBootloader(void)
+
+static
+void jumpToWchBootloader(void)
 {
-    for (;;) { }
+    __disable_irq();
+
+    SysTick->CTLR = 0U;
+    SysTick->SR = 0U;
+
+    // 当前 SYSCLK 为 144MHz，HCLK 四分频后为 36MHz。
+    RCC->CFGR0 = (RCC->CFGR0 & ~RCC_HPRE) | RCC_HPRE_DIV4;
+
+    __asm__ volatile (
+        "fence iorw, iorw\n\t"
+        "li t0, 0x1FFF8000\n\t"
+        "jr t0\n\t"
+        :
+        :
+        : "t0", "memory"
+    );
+    
 }
 
 // ============================================================================
@@ -40,4 +59,5 @@ void Boot_Enter(void)
     }
     // 3. 保留原项目的待实现入口，不补充跳转或分区功能。
     jumpToWchBootloader();
+    for (;;);
 }

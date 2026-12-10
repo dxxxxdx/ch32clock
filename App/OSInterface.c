@@ -1,6 +1,7 @@
 #include "OSInterface.h"
 #include "APPManager.h"
 #include "BSP/clocktick.h"
+#include "BSP/random.h"
 #include "Component/buzzer/buzzer.h"
 #include "Component/oled/oled.h"
 
@@ -101,6 +102,14 @@ static uint32_t getSysTick5ms(void)
 }
 
 // ============================================================================
+// 启动随机种子读取，仅供应用读取 HSE 起振计时结果。
+// ============================================================================
+static uint32_t getRandom(void)
+{
+    return HSERandom;
+}
+
+// ============================================================================
 // 应用数据读取，负责由唯一管理器定位当前应用并复制其 16B 槽位。
 // ============================================================================
 static OS_RESULT loadAppData(AppData *appData)
@@ -178,6 +187,7 @@ const AppServices OSI __attribute__((section(".rodata.OSI"))) = {
     .buzzerPlay = buzzerPlay,
     .buzzerStop = buzzerStop,
     .getSysTick5ms = getSysTick5ms,
+    .getRandom = getRandom,
     .loadAppData = loadAppData,
     .saveAppData_Block = saveAppData_Block,
     .requestSwitch = requestSwitch,
